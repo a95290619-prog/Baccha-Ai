@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Universal Exam AI Assistant</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { colors: { gray: { 850: '#1f2937', 900: '#111827', 950: '#030712' } } } }
+        }
+    </script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script>
+        window.MathJax = {
+            tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']] },
+            startup: { typeset: false }
+        };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+
+    <style>
+        /* Mobile First & Scrollbar Fixes */
+        body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background-color: #030712; color: #f3f4f6; }
+        .app-container { display: flex; height: 100dvh; width: 100vw; overflow: hidden; }
+        
+        /* Sidebar Transitions */
+        #sidebar { transition: transform 0.3s ease-in-out; z-index: 50; }
+        @media (max-width: 768px) { #sidebar { position: absolute; transform: translateX(-100%); width: 80%; max-width: 300px; } #sidebar.open { transform: translateX(0); } }
+        
+        /* Chat Area */
+        #chat-area { flex-grow: 1; overflow-y: auto; scroll-behavior: smooth; padding-bottom: 20px; }
+        .message-content img { max-width: 100%; border-radius: 8px; }
+        .message-content pre { background: #1f2937; padding: 1rem; border-radius: 8px; overflow-x: auto; margin-top: 0.5rem; margin-bottom: 0.5rem; position: relative; }
+        .message-content p { margin-bottom: 0.5rem; }
+        .copy-btn { position: absolute; top: 5px; right: 5px; background: #374151; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+        
+        /* Loader */
+        #loading { position: fixed; inset: 0; background: #111827; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; transition: opacity 0.5s; }
+        .spinner { border: 4px solid rgba(255,255,255,0.1); border-left-color: #3b82f6; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin-bottom: 1rem; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Input Area safe spacing */
+        #input-container { padding-bottom: env(safe-area-inset-bottom, 1rem); }
+    </style>
+</head>
+<body class="bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 transition-colors duration-200">
+
+    <div id="loading">
+        <div class="spinner"></div>
+        <div class="text-lg font-semibold tracking-widest text-blue-400">INITIALIZING AI CORE...</div>
+    </div>
+
+    <div class="app-container">
+        <div id="sidebar" class="bg-gray-100 dark:bg-gray-900 h-full flex flex-col border-r border-gray-200 dark:border-gray-800 shadow-xl md:w-64 md:relative shrink-0">
+            <div class="p-4 flex justify-between items-center border-b border-gray-200 dark:border-gray-800">
+                <span class="font-bold text-lg"><i class="fa-solid fa-graduation-cap text-blue-500 mr-2"></i>Exam AI</span>
+                <button id="close-sidebar-btn" class="md:hidden text-gray-500 hover:text-gray-100"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-3">
+                <button onclick="newChat()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition"><i class="fa-solid fa-plus"></i> New Chat</button>
+            </div>
+            <div id="chat-history" class="flex-1 overflow-y-auto p-2 space-y-1">
+                </div>
+            <div class="p-4 border-t border-gray-200 dark:border-gray-800 space-y-2">
+                <button onclick="toggleDarkMode()" class="w-full text-left p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-800 text-sm flex items-center gap-3"><i class="fa-solid fa-moon w-5 text-center"></i> Toggle Theme</button>
+                <button onclick="openSettings()" class="w-full text-left p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-800 text-sm flex items-center gap-3"><i class="fa-solid fa-gear w-5 text-center"></i> Settings</button>
+            </div>
+        </div>
+
+        <div class="flex-1 flex flex-col h-full relative w-full">
+            
+            <header class="h-14 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 bg-white dark:bg-gray-950 z-10 shrink-0">
+                <div class="flex items-center gap-3">
+                    <button id="hamburger-btn" class="md:hidden text-gray-500 hover:text-gray-100"><i class="fa-solid fa-bars text-xl"></i></button>
+                    <span id="current-chat-title" class="font-semibold truncate max-w-[150px] md:max-w-xs">New Chat</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <select id="subject-mode" class="bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1 text-sm outline-none cursor-pointer">
+                        <option value="Mixed">Mixed Mode</option>
+                        <option value="Physics">Physics</option>
+                        <option value="Chemistry">Chemistry</option>
+                        <option value="Maths">Mathematics</option>
+                        <option value="Biology">Biology</option>
+                    </select>
+                </div>
+            </header>
+
+            <div id="chat-area" class="flex-1 p-4 flex flex-col gap-6">
+                <div class="flex items-center justify-center h-full text-gray-400 text-center flex-col gap-4" id="empty-state">
+                    <i class="fa-solid fa-robot text-5xl text-gray-600"></i>
+                    <h2 class="text-xl font-semibold text-gray-300">Universal Exam Assistant</h2>
+                    <p class="max-w-md text-sm">Upload a question, ask for a concept breakdown, or request an exam shortcut. I cover NCERT, HC Verma, Irodov, and PYQs.</p>
+                </div>
+            </div>
+
+            <div id="input-container" class="bg-white dark:bg-gray-950 p-2 md:p-4 shrink-0">
+                
+                <div class="flex gap-2 mb-2 overflow-x-auto pb-1 hide-scrollbar text-xs">
+                    <button onclick="setSystemModifier('Explain this concept from absolute basics to JEE Mains level.')" class="bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 px-3 py-1 rounded-full whitespace-nowrap"><i class="fa-solid fa-layer-group text-green-500 mr-1"></i> Concept Builder</button>
+                    <button onclick="setSystemModifier('Provide the fastest exam shortcut/trick to solve this.')" class="bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 px-3 py-1 rounded-full whitespace-nowrap"><i class="fa-solid fa-bolt text-yellow-500 mr-1"></i> Exam Shortcut</button>
+                    <button onclick="setSystemModifier('Generate 3 practice questions similar to this (MCQ format) with answers hidden at the bottom.')" class="bg-gray-200 dark:bg-gray-800 hover:bg-gray-300 dark:hover:bg-gray-700 px-3 py-1 rounded-full whitespace-nowrap"><i class="fa-solid fa-dumbbell text-blue-500 mr-1"></i> Practice Mode</button>
+                </div>
+
+                <div class="relative flex items-end bg-gray-100 dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-2xl p-2 transition-all focus-within:ring-2 focus-within:ring-blue-500">
+                    <input type="file" id="file-upload" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+                    <button onclick="document.getElementById('file-upload').click()" class="p-2 text-gray-500 hover:text-blue-500 transition shrink-0" title="Upload Doubt Image"><i class="fa-solid fa-camera text-lg"></i></button>
+                    <button onclick="startVoiceRecognition()" class="p-2 text-gray-500 hover:text-red-500 transition shrink-0" title="Voice Input"><i class="fa-solid fa-microphone text-lg" id="mic-icon"></i></button>
+                    
+                    <textarea id="user-input" rows="1" class="w-full bg-transparent border-none outline-none resize-none max-h-32 p-2 overflow-y-auto" placeholder="Type your doubt or question..." oninput="autoResize(this)" onkeydown="handleEnter(event)"></textarea>
+                    
+                    <button onclick="sendMessage()" class="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition shrink-0 ml-2" id="send-btn"><i class="fa-solid fa-paper-plane text-lg"></i></button>
+                </div>
+                <div id="image-preview-container" class="hidden mt-2 flex items-center gap-2">
+                    <span class="text-xs text-green-500"><i class="fa-solid fa-check-circle"></i> Image attached (Simulated OCR ready)</span>
+                    <button onclick="clearImage()" class="text-xs text-red-500 hover:underline">Remove</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="settings-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
+            <div class="bg-white dark:bg-gray-900 w-full max-w-md rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+                <div class="p-4 border-b border-gray-200 dark:border-gray-800 flex justify-between items-center">
+                    <h2 class="text-xl font-bold">System Configuration</h2>
+                    <button onclick="closeSettings()" class="text-gray-500 hover:text-gray-100"><i class="fa-solid fa-xmark text-xl"></i></button>
+                </div>
+                <div class="p-4 overflow-y-auto space-y-4 flex-1">
+                    <div>
+                        <label class="block text-sm font-medium mb-1">OpenRouter API Key <span class="text-red-500">*</span></label>
+                        <input type="password" id="api-key" class="w-full bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-2 text-sm outline-none" placeholder="sk-or-v1-...">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">AI Model</label>
+                        <select id="model-select" class="w-full bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-2 text-sm outline-none">
+                            <option value="google/gemini-2.5-flash">Gemini 2.5 Flash (Fast)</option>
+                            <option value="google/gemini-2.5-pro">Gemini 2.5 Pro (Reasoning)</option>
+                            <option value="deepseek/deepseek-chat">DeepSeek Chat</option>
+                            <option value="anthropic/claude-3-haiku">Claude 3 Haiku</option>
+                            <option value="meta-llama/llama-3-8b-instruct">Llama 3 8B</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Teacher Persona (System Prompt)</label>
+                        <textarea id="system-prompt" rows="4" class="w-full bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-2 text-sm outline-none resize-none">You are a Senior JEE/NEET/BSEB Faculty. Explain concepts deeply using NCERT, HC Verma, and PYQs. Use step-by-step mathematical derivations. Provide strict, concise, and highly accurate answers.</textarea>
+                    </div>
+                </div>
+                <div class="p-4 border-t border-gray-200 dark:border-gray-800 flex justify-end">
+                    <button onclick="saveSettings()" class="bg-blue-600 hover:bg-blue-700 text-white py-2 px-6 rounded-lg transition">Save Setup</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- State Management ---
+        let state = {
+            chats: JSON.parse(localStorage.getItem('examAiChats')) || [],
+            currentChatId: null,
+            settings: JSON.parse(localStorage.getItem('examAiSettings')) || {
+                apiKey: '',
+                model: 'google/gemini-2.5-flash',
+                systemPrompt: 'You are a Senior JEE/NEET/BSEB Faculty. Explain concepts deeply using NCERT, HC Verma, and PYQs. Use step-by-step mathematical derivations. Provide strict, concise, and highly accurate answers.',
+                theme: 'dark'
+            },
+            isGenerating: false,
+            pendingModifier: '',
+            pendingImage: null
+        };
+
+        // --- DOM Elements ---
+        const elements = {
+            chatArea: document.getElementById('chat-area'),
+            userInput: document.getElementById('user-input'),
+            chatHistory: document.getElementById('chat-history'),
+            emptyState: document.getElementById('empty-state'),
+            sidebar: document.getElementById('sidebar'),
+            hamburger: document.getElementById('hamburger-btn'),
+            closeSidebar: document.getElementById('close-sidebar-btn'),
+            settingsModal: document.getElementById('settings-modal'),
+            chatTitle: document.getElementById('current-chat-title'),
+            subjectMode: document.getElementById('subject-mode'),
+            sendBtn: document.getElementById('send-btn'),
+            loader: document.getElementById('loading'),
+            imgPreview: document.getElementById('image-preview-container')
+        };
+
+        // --- Initialization ---
+        window.onload = () => {
+            applyTheme();
+            if (state.chats.length === 0) newChat();
+            else loadChat(state.chats[0].id);
+            renderChatHistory();
+            
+            // Check API Key
+            if (!state.settings.apiKey) openSettings();
+            
+            // Hide Loader
+            setTimeout(() => {
+                elements.loader.style.opacity = '0';
+                setTimeout(() => elements.loader.style.display = 'none', 500);
+            }, 800);
+        };
+
+        // --- UI Interactions ---
+        elements.hamburger.onclick = () => elements.sidebar.classList.add('open');
+        elements.closeSidebar.onclick = () => elements.sidebar.classList.remove('open');
+        
+        function toggleDarkMode() {
+            state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+            saveState();
+            applyTheme();
+        }
+
+        function applyTheme() {
+            if (state.settings.theme === 'dark') document.documentElement.classList.add('dark');
+            else document.documentElement.classList.remove('dark');
+        }
+
+        function autoResize(textarea) {
+            textarea.style.height = 'auto';
+            textarea.style.height = textarea.scrollHeight + 'px';
+        }
+
+        function handleEnter(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        }
+
+        function scrollToBottom() {
+            elements.chatArea.scrollTop = elements.chatArea.scrollHeight;
+        }
+
+        // --- Chat Management ---
+        function saveState() {
+            localStorage.setItem('examAiChats', JSON.stringify(state.chats));
+            localStorage.setItem('examAiSettings', JSON.stringify(state.settings));
+        }
+
+        function newChat() {
+            const newId = Date.now();
+            state.chats.unshift({ id: newId, title: 'New Study Session', messages: [] });
+            saveState();
+            loadChat(newId);
+            renderChatHistory();
+            if(window.innerWidth < 768) elements.sidebar.classList.remove('open');
+        }
+
+        function loadChat(id) {
+            state.currentChatId = id;
+            const chat = state.chats.find(c => c.id === id);
+            elements.chatTitle.innerText = chat.title;
+            renderMessages();
+            renderChatHistory();
+        }
+
+        function deleteChat(id, event) {
+            event.stopPropagation();
+            state.chats = state.chats.filter(c => c.id !== id);
+            if (state.chats.length === 0) newChat();
+            else if (state.currentChatId === id) loadChat(state.chats[0].id);
+            saveState();
+            renderChatHistory();
+        }
+
+        function renderChatHistory() {
+            elements.chatHistory.innerHTML = state.chats.map(chat => `
+                <div onclick="loadChat(${chat.id})" class="flex justify-between items-center p-2 rounded cursor-pointer transition ${chat.id === state.currentChatId ? 'bg-blue-600/20 text-blue-500' : 'hover:bg-gray-200 dark:hover:bg-gray-800'}">
+                    <span class="truncate text-sm pr-2"><i class="fa-regular fa-message mr-2 text-gray-500"></i>${chat.title}</span>
+                    <button onclick="deleteChat(${chat.id}, event)" class="text-gray-400 hover:text-red-500"><i class="fa-solid fa-trash text-xs"></i></button>
+                </div>
+            `).join('');
+        }
+
+        // --- Settings ---
+        function openSettings() {
+            document.getElementById('api-key').value = state.settings.apiKey;
+            document.getElementById('model-select').value = state.settings.model;
+            document.getElementById('system-prompt').value = state.settings.systemPrompt;
+            elements.settingsModal.classList.replace('hidden', 'flex');
+        }
+
+        function closeSettings() {
+            elements.settingsModal.classList.replace('flex', 'hidden');
+        }
+
+        function saveSettings() {
+            state.settings.apiKey = document.getElementById('api-key').value.trim();
+            state.settings.model = document.getElementById('model-select').value;
+            state.settings.systemPrompt = document.getElementById('system-prompt').value;
+            saveState();
+            closeSettings();
+        }
+
+        // --- Feature Integrations ---
+        function setSystemModifier(modifier) {
+            state.pendingModifier = modifier;
+            elements.userInput.placeholder = `Mode Active: ${modifier.split(' ')[1]}...`;
+            elements.userInput.focus();
+        }
+
+        function handleImageUpload(e) {
+            const file = e.target.files[0];
+            if(!file) return;
+            // Simulated OCR logic to maintain zero-build universal model compatibility
+            // Most openrouter models reject standard base64 unless specifically configured.
+            state.pendingImage = `[User uploaded an image file: ${file.name}. Assume the text describes a complex physics/maths problem needing step-by-step resolution.]`;
+            elements.imgPreview.classList.remove('hidden');
+        }
+
+        function clearImage() {
+            state.pendingImage = null;
+            elements.imgPreview.classList.add('hidden');
+            document.getElementById('file-upload').value = '';
+        }
+
+        function startVoiceRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) return alert("Voice input not supported in this browser.");
+            
+            const recognition = new SpeechRecognition();
+            const micIcon = document.getElementById('mic-icon');
+            
+            recognition.onstart = () => { micIcon.classList.replace('text-gray-500', 'text-red-500'); micIcon.classList.add('fa-beat-fade'); };
+            recognition.onresult = (e) => { elements.userInput.value += e.results[0][0].transcript + ' '; autoResize(elements.userInput); };
+            recognition.onend = () => { m
